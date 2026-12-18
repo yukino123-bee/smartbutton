@@ -150,9 +150,15 @@ class Incident extends Model
             return true;
         }
 
-        $this->update(['clinic_requested_at' => $this->clinic_requested_at ?? now(), 'clinic_declined_at' => null]);
+        $this->update([
+            'clinic_requested_at' => $this->clinic_requested_at ?? now(),
+            'clinic_declined_at' => null,
+            'remarks' => 'Medical Emergency (Witness requested Clinic Aid)',
+        ]);
 
         if ($this->status === 'Pending') {
+            broadcast(new EmergencyReported($this->fresh('device')));
+
             return false;
         }
 

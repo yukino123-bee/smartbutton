@@ -60,9 +60,18 @@
                                 elseif (str_contains(strtolower($log->emergency_type), 'critical') || str_contains(strtolower($log->emergency_type), 'general')) $bg = 'bg-red-600';
                                 elseif (str_contains(strtolower($log->emergency_type), 'public')) $bg = 'bg-amber-500';
                             @endphp
-                            <span class="{{ $bg }} text-white text-[10px] font-black px-2.5 py-1 rounded-md uppercase tracking-wider shadow-xs">
-                                {{ $log->emergency_type }}
-                            </span>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="{{ $bg }} text-white text-[10px] font-black px-2.5 py-1 rounded-md uppercase tracking-wider shadow-xs">
+                                    {{ $log->emergency_type }}
+                                </span>
+                                @if($log->emergency_type === \App\Models\Incident::TYPE_MEDICAL)
+                                    @if($log->need_clinic || $log->clinic_requested_at)
+                                        <span class="px-2 py-0.5 rounded-md text-[9px] font-black bg-red-100 text-red-800 border border-red-300">🏥 CLINIC: YES</span>
+                                    @elseif($log->clinic_declined_at)
+                                        <span class="px-2 py-0.5 rounded-md text-[9px] font-black bg-slate-100 text-slate-700 border border-slate-300">🩺 CLINIC: NO</span>
+                                    @endif
+                                @endif
+                            </div>
                         </td>
                         <td class="px-4 py-3">
                             <div class="font-bold text-slate-900">{{ $log->device->building ?? 'Campus Location' }}</div>

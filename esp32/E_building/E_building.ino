@@ -6,13 +6,12 @@
 
 // --- Configuration ---
 const int WIFI_NETWORK_COUNT = sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
-const char *EMERGENCY_PHONE_NUMBERS[] = { EMERGENCY_PHONE_NUMBER }; // same code as the Gym, which sends to a list
 const int NUM_EMERGENCY_RECIPIENTS = sizeof(EMERGENCY_PHONE_NUMBERS) / sizeof(EMERGENCY_PHONE_NUMBERS[0]);
 WiFiMulti wifiMulti;
 
 // Endpoints
-const char *api_url = "http://10.56.79.50:8000/api/emergency";
-const char *status_url = "http://10.56.79.50:8000/api/device/status?device_id=ENG-001";
+const char *api_url = "http://10.49.23.50:8000/api/emergency";
+const char *status_url = "http://10.49.23.50:8000/api/device/status?device_id=ENG-001";
 
 // The unique device code for this specific ESP32
 const char *DEVICE_CODE = "ENG-001"; // E-Building
@@ -115,12 +114,22 @@ void setup() {
   initSIM800L();
 
   // Connect to WiFi
-  Serial.print("Connecting to WiFi (" + String(WIFI_NETWORK_COUNT) + " saved networks)");
+  Serial.println("Connecting to WiFi (" + String(WIFI_NETWORK_COUNT) + " saved networks)...");
   WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true);
+  delay(100);
+  // Lower TX power slightly (11 dBm) to prevent brownout/saturation when hotspot is right next to ESP32
+  WiFi.setTxPower(WIFI_POWER_11dBm);
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+    if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+      Serial.println("[WiFi EVENT] Disconnected, reason: " + String(info.wifi_sta_disconnected.reason));
+    }
+  });
   for (int i = 0; i < WIFI_NETWORK_COUNT; i++) {
     wifiMulti.addAP(WIFI_NETWORKS[i].ssid, WIFI_NETWORKS[i].password);
   }
-  wifiMulti.run(10000); // scans, joins the strongest saved network, waits up to 10 s
+  wifiMulti.run(12000);
+  WiFi.setSleep(false); // modem sleep drops idle links on some hotspots
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.println("\n[WiFi SUCCESS] WiFi Connected to " + WiFi.SSID());
@@ -130,6 +139,8 @@ void setup() {
     // Connected State: Red OFF, Green ON
     digitalWrite(LED_RED, LOW);
     digitalWrite(LED_GREEN, HIGH);
+    checkAcknowledgeStatus();
+    lastStatusCheckTime = millis();
   } else {
     Serial.println("\n[WiFi WARNING] WiFi Connection Failed! Running in Standalone GSM Mode.");
     digitalWrite(LED_RED, HIGH);
@@ -157,6 +168,23 @@ void loop() {
     char c = Serial.read();
     Serial2.write(c);
   }
+
+  // Idle WiFi self-heal: boot can beat the hotspot, so keep retrying every 10 s instead of waiting for the 60 s heartbeat
+  static unsigned long lastWifiTry = 0;
+  static bool wifiWasUp = false;
+  bool wifiUp = WiFi.status() == WL_CONNECTED;
+  if (!wifiUp && now - lastWifiTry >= 10000) {
+    lastWifiTry = now;
+    wifiMulti.run(0); // 0 = don't wait; the scan takes ~2 s, the join finishes in the background
+  }
+  if (wifiUp && !wifiWasUp && !isDeviceAlarming) {
+    Serial.println("[WiFi] Connected to " + WiFi.SSID() + ", IP " + WiFi.localIP().toString());
+    digitalWrite(LED_RED, LOW);
+    digitalWrite(LED_GREEN, HIGH);
+    checkAcknowledgeStatus();
+    lastStatusCheckTime = now;
+  }
+  wifiWasUp = wifiUp;
 
   // If the device is currently alarming (alert sent, awaiting dashboard acknowledgment)
   if (isDeviceAlarming) {
@@ -541,6 +569,7 @@ void checkAcknowledgeStatus() {
 #endif
 
   int httpCode = http.GET();
+  Serial.println("[STATUS CHECK] " + String(status_url) + " -> HTTP " + String(httpCode));
   if (httpCode == 200) {
     String payload = http.getString();
     // If pending is false, admin acknowledged the alert on dashboard!

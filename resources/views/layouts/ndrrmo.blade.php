@@ -184,9 +184,10 @@
                             🚨
                         </div>
                         <div>
-                            <div class="flex items-center gap-2 mb-0.5">
+                            <div class="flex flex-wrap items-center gap-2 mb-0.5">
                                 <h3 id="global-emergency-title" class="font-black text-slate-900 text-sm uppercase">EMERGENCY ALERT</h3>
                                 <span id="hud-status-badge" class="px-2 py-0.2 rounded-full text-[10px] font-black bg-red-100 text-red-700 animate-pulse">PENDING RESPONSE</span>
+                                <span id="hud-clinic-badge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-black"></span>
                             </div>
                             <p id="global-emergency-location" class="font-extrabold text-slate-900 text-sm">Location loading...</p>
                             <p id="global-emergency-device" class="text-[11px] text-slate-500 font-mono">Device ID loading...</p>
@@ -281,8 +282,8 @@
                 return;
             }
 
-            const currentIds = window.activeEmergencyIncidents.map(i => i.id).sort().join(',');
-            const newIds = pendingIncidents.map(i => i.id).sort().join(',');
+            const currentIds = window.activeEmergencyIncidents.map(i => `${i.id}:${i.need_clinic}:${i.clinic_requested_at || ''}:${i.clinic_declined_at || ''}`).sort().join(',');
+            const newIds = pendingIncidents.map(i => `${i.id}:${i.need_clinic}:${i.clinic_requested_at || ''}:${i.clinic_declined_at || ''}`).sort().join(',');
 
             if (currentIds !== newIds) {
                 const hadZero = window.activeEmergencyIncidents.length === 0;
@@ -466,6 +467,25 @@
             if (devEl) devEl.textContent = `Device ID: ${deviceCode} • Reported ${incident.reported_at ? new Date(incident.reported_at).toLocaleTimeString() : 'Just now'}`;
             if (statusBadge) {
                 statusBadge.textContent = (incident.status || 'PENDING').toUpperCase();
+            }
+            const clinicBadge = document.getElementById('hud-clinic-badge');
+            if (clinicBadge) {
+                if (type.includes('Medical')) {
+                    if (incident.need_clinic) {
+                        clinicBadge.textContent = '🏥 CLINIC AID REQUIRED';
+                        clinicBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-black bg-red-100 text-red-800 border border-red-300';
+                    } else if (incident.clinic_requested_at) {
+                        clinicBadge.textContent = '🏥 CLINIC REQUESTED · ACKNOWLEDGE FIRST';
+                        clinicBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300';
+                    } else if (incident.clinic_declined_at) {
+                        clinicBadge.textContent = '🩺 NO CLINIC NEEDED';
+                        clinicBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-700 border border-slate-300';
+                    } else {
+                        clinicBadge.className = 'hidden';
+                    }
+                } else {
+                    clinicBadge.className = 'hidden';
+                }
             }
 
             // Multi-alert UI: every unhandled alert gets its own container, stacked vertically
@@ -1083,8 +1103,8 @@
                         lastClinicSignature = data.clinic_signature;
                     }
 
-                    // Keep the dashboard's Active Alerts list current: reload when an incident appears, changes status or closes
-                    if (data.active_signature !== undefined && document.getElementById('active-alerts-list')) {
+                    {{-- Keep the dashboard's Active Alerts list and Emergency Alerts cards current: reload when an incident appears, changes status, or gets a clinic request/decline --}}
+                    if (data.active_signature !== undefined && (document.getElementById('active-alerts-list') || document.querySelector('.alert-card') || window.location.pathname.startsWith('/ndrrmo/alerts') || window.location.pathname.startsWith('/ndrrmo/map'))) {
                         if (lastActiveSignature !== null && data.active_signature !== lastActiveSignature) {
                             window.location.reload();
                         }

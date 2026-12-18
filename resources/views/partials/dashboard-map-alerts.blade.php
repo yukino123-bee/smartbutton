@@ -214,7 +214,18 @@
                                             </div>
                                             <div class="min-w-0">
                                                 <div class="text-brand-dark font-bold text-sm leading-tight mb-1">{{ $incident->device?->building ?? 'Location not recorded' }}</div>
-                                                <div class="text-brand-text text-[11px] mb-1">{{ $incident->emergency_type }}</div>
+                                                <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                                                    <span class="text-brand-text text-[11px]">{{ $incident->emergency_type }}</span>
+                                                    @if($incident->emergency_type === \App\Models\Incident::TYPE_MEDICAL)
+                                                        @if($incident->need_clinic)
+                                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-red-100 text-red-800 border border-red-300">🏥 CLINIC AID REQUIRED</span>
+                                                        @elseif($incident->clinic_requested_at)
+                                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-800 border border-amber-300">🏥 CLINIC REQUESTED</span>
+                                                        @elseif($incident->clinic_declined_at)
+                                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-slate-100 text-slate-700 border border-slate-300">🩺 NO CLINIC NEEDED</span>
+                                                        @endif
+                                                    @endif
+                                                </div>
                                                 <div class="text-[10px] text-slate-500">{{ $incident->reported_at->format('M d, g:i A') }} • Device ID: {{ $incident->device?->device_code ?? 'Not recorded' }}</div>
                                             </div>
                                         </div>

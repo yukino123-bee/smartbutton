@@ -73,7 +73,12 @@ class DeviceController extends Controller
                 ->first();
 
             if ($openMedical && ! $openMedical->need_clinic) {
-                $openMedical->update(['clinic_declined_at' => $openMedical->clinic_declined_at ?? now(), 'clinic_requested_at' => null]);
+                $openMedical->update([
+                    'clinic_declined_at' => $openMedical->clinic_declined_at ?? now(),
+                    'clinic_requested_at' => null,
+                    'remarks' => 'Medical Emergency (Witness indicated No Clinic Aid needed)',
+                ]);
+                broadcast(new EmergencyReported($openMedical->fresh('device')));
             }
 
             return response()->json([
@@ -145,10 +150,8 @@ class DeviceController extends Controller
             ->each(fn (Incident $old) => $old->supersedeAsFalseAlarm($emergencyType));
 
         $remarks = null;
-        if ($emergencyType === Incident::TYPE_MEDICAL) {
-            $remarks = $needClinic
-                ? 'Medical Emergency (Witness requested Clinic Aid)'
-                : 'Medical Emergency (Witness indicated No Clinic Aid needed)';
+        if ($emergencyType === Incident::TYPE_MEDICAL && $needClinic) {
+            $remarks = 'Medical Emergency (Witness requested Clinic Aid)';
         }
 
         // Create incident record

@@ -10,8 +10,8 @@ const int NUM_EMERGENCY_RECIPIENTS = sizeof(EMERGENCY_PHONE_NUMBERS) / sizeof(EM
 WiFiMulti wifiMulti;
 
 // Endpoints
-const char *api_url = "http://10.56.79.50:8000/api/emergency";
-const char *status_url = "http://10.56.79.50:8000/api/device/status?device_id=GYM-001";
+const char *api_url = "http://10.49.23.50:8000/api/emergency";
+const char *status_url = "http://10.49.23.50:8000/api/device/status?device_id=GYM-001";
 
 // The unique device code for this specific ESP32
 const char *DEVICE_CODE = "GYM-001"; // Campus Gym
@@ -19,7 +19,8 @@ const char *DEVICE_CODE = "GYM-001"; // Campus Gym
 
 // --- Hardware Pins ---
 const int BTN_CRITICAL = 26;   // Critical Emergency (moved from GPIO 14, which never saw the press)
-const int BTN_MEDICAL = 12;    // Medical Emergency
+const int BTN_MEDICAL = 25;    // Medical Emergency (also listens on GPIO 12 as BTN_MEDICAL_ALT)
+const int BTN_MEDICAL_ALT = 12; // Medical Emergency alternate pin (standard GPIO 12)
 const int BTN_SUSPICIOUS = 27; // Suspicious Person
 const int BTN_CLINIC_YES = 32; // Side Top Button: Need Clinic Aid (after a Medical alert)
 const int BTN_CLINIC_NO  = 33; // Side Bottom Button: No Clinic Needed (after a Medical alert)
@@ -60,17 +61,21 @@ unsigned long lastAlertTime      = 0;
 String pressId;        // one id per physical press, reused on retries so the server can tell a retry from a new alert
 
 Button buttons[] = {
-  { BTN_CRITICAL,   HIGH, HIGH, 0, false },
-  { BTN_MEDICAL,    HIGH, HIGH, 0, false },
-  { BTN_SUSPICIOUS, HIGH, HIGH, 0, false },
-  { BTN_CLINIC_YES, HIGH, HIGH, 0, false },
-  { BTN_CLINIC_NO,  HIGH, HIGH, 0, false },
+  { BTN_CRITICAL,    HIGH, HIGH, 0, false },
+  { BTN_MEDICAL,     HIGH, HIGH, 0, false },
+  { BTN_SUSPICIOUS,  HIGH, HIGH, 0, false },
+  { BTN_CLINIC_YES,  HIGH, HIGH, 0, false },
+  { BTN_CLINIC_NO,   HIGH, HIGH, 0, false },
+  { BTN_MEDICAL_ALT, HIGH, HIGH, 0, false },
 };
-const int NUM_BUTTONS = 5;
+const int NUM_BUTTONS = 6;
 const char* emergencyTypes[] = {
   "Critical Emergency",
   "Medical Emergency",
-  "Public Safety Emergency"
+  "Public Safety Emergency",
+  "Medical Emergency",
+  "Medical Emergency",
+  "Medical Emergency"
 };
 
 // Function Declarations
@@ -97,6 +102,7 @@ void setup() {
   // Initialize Hardware Pins
   pinMode(BTN_CRITICAL, INPUT_PULLUP);
   pinMode(BTN_MEDICAL, INPUT_PULLUP);
+  pinMode(BTN_MEDICAL_ALT, INPUT_PULLUP);
   pinMode(BTN_SUSPICIOUS, INPUT_PULLUP);
   pinMode(BTN_CLINIC_YES, INPUT_PULLUP);
   pinMode(BTN_CLINIC_NO, INPUT_PULLUP);
@@ -114,12 +120,16 @@ void setup() {
   initSIM800L();
 
   // Connect to WiFi
-  Serial.print("Connecting to WiFi (" + String(WIFI_NETWORK_COUNT) + " saved networks)");
+  Serial.println("Connecting to WiFi (" + String(WIFI_NETWORK_COUNT) + " saved networks)...");
   WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true);
+  delay(100);
+  WiFi.setTxPower(WIFI_POWER_11dBm);
   for (int i = 0; i < WIFI_NETWORK_COUNT; i++) {
     wifiMulti.addAP(WIFI_NETWORKS[i].ssid, WIFI_NETWORKS[i].password);
   }
-  wifiMulti.run(10000); // scans, joins the strongest saved network, waits up to 10 s
+  wifiMulti.run(12000); // scans, joins the strongest saved network, waits up to 12 s
+  WiFi.setSleep(false); // modem sleep drops idle links on some hotspots
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.println("\n[WiFi SUCCESS] WiFi Connected to " + WiFi.SSID());
@@ -129,6 +139,8 @@ void setup() {
     // Connected State: Red OFF, Green ON
     digitalWrite(LED_RED, LOW);
     digitalWrite(LED_GREEN, HIGH);
+    checkAcknowledgeStatus();
+    lastStatusCheckTime = millis();
   } else {
     Serial.println("\n[WiFi WARNING] WiFi Connection Failed! Running in Standalone GSM Mode.");
     digitalWrite(LED_RED, HIGH);
@@ -136,6 +148,15 @@ void setup() {
   }
 
   // Initialize button states after pin modes and pull-ups settle to prevent false boot triggers
+  Serial.println("[GPIO INITIAL STATES]:");
+  const int checkPins[] = {12, 13, 14, 15, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
+  for (int p : checkPins) {
+    if (p != BTN_CRITICAL && p != BTN_MEDICAL && p != BTN_MEDICAL_ALT && p != BTN_SUSPICIOUS && p != BTN_CLINIC_YES && p != BTN_CLINIC_NO) {
+      pinMode(p, INPUT_PULLUP);
+    }
+    delay(2);
+    Serial.println("  GPIO " + String(p) + " = " + String(digitalRead(p) == HIGH ? "HIGH" : "LOW (GROUNDED)"));
+  }
   for (int i = 0; i < NUM_BUTTONS; i++) {
     bool state = digitalRead(buttons[i].pin);
     buttons[i].lastReading = state;
@@ -156,6 +177,23 @@ void loop() {
     char c = Serial.read();
     Serial2.write(c);
   }
+
+  // Idle WiFi self-heal: boot can beat the hotspot, so keep retrying every 10 s instead of waiting for the 60 s heartbeat
+  static unsigned long lastWifiTry = 0;
+  static bool wifiWasUp = false;
+  bool wifiUp = WiFi.status() == WL_CONNECTED;
+  if (!wifiUp && now - lastWifiTry >= 10000) {
+    lastWifiTry = now;
+    wifiMulti.run(0); // 0 = don't wait; the scan takes ~2 s, the join finishes in the background
+  }
+  if (wifiUp && !wifiWasUp && !isDeviceAlarming) {
+    Serial.println("[WiFi] Connected to " + WiFi.SSID() + ", IP " + WiFi.localIP().toString());
+    digitalWrite(LED_RED, LOW);
+    digitalWrite(LED_GREEN, HIGH);
+    checkAcknowledgeStatus();
+    lastStatusCheckTime = now;
+  }
+  wifiWasUp = wifiUp;
 
   // If the device is currently alarming (alert sent, awaiting dashboard acknowledgment)
   if (isDeviceAlarming) {
@@ -210,6 +248,24 @@ void loop() {
         }
       }
     }
+  }
+
+  // Watch extra candidate GPIOs so if a button is wired to 13, 14, 15, 18, 19, 21, 22, 23 we log it immediately
+  static uint32_t lastExtraMask = 0xFFFFFFFF;
+  const int extraPins[] = {13, 14, 15, 18, 19, 21, 22, 23};
+  uint32_t mask = 0;
+  for (int idx = 0; idx < 8; idx++) {
+    if (digitalRead(extraPins[idx]) == HIGH) mask |= (1 << idx);
+  }
+  if (mask != lastExtraMask) {
+    for (int idx = 0; idx < 8; idx++) {
+      bool wasHigh = (lastExtraMask & (1 << idx)) != 0;
+      bool isHigh = (mask & (1 << idx)) != 0;
+      if (wasHigh && !isHigh) {
+        Serial.println("\n🔎 [PIN DETECTED] GPIO " + String(extraPins[idx]) + " was pulled LOW (pressed)!");
+      }
+    }
+    lastExtraMask = mask;
   }
 
   delay(10);
@@ -561,7 +617,7 @@ void checkAcknowledgeStatus() {
 // SOS Morse Code Buzzer Pattern: 3 Short, 3 Long, 3 Short
 // True while any panic button is held, so the siren pattern can yield and the press gets read
 static bool buttonDown() {
-  return digitalRead(BTN_CRITICAL) == LOW || digitalRead(BTN_MEDICAL) == LOW || digitalRead(BTN_SUSPICIOUS) == LOW || digitalRead(BTN_CLINIC_YES) == LOW || digitalRead(BTN_CLINIC_NO) == LOW;
+  return digitalRead(BTN_CRITICAL) == LOW || digitalRead(BTN_MEDICAL) == LOW || digitalRead(BTN_MEDICAL_ALT) == LOW || digitalRead(BTN_SUSPICIOUS) == LOW || digitalRead(BTN_CLINIC_YES) == LOW || digitalRead(BTN_CLINIC_NO) == LOW;
 }
 
 // Wait up to ms, returning false as soon as a button is pressed

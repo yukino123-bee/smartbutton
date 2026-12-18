@@ -473,7 +473,7 @@ class NdrrmoController extends Controller
 
         return response()->json([
             'clinic_signature' => $clinicActivity->total.'-'.$clinicActivity->last_id,
-            'active_signature' => Incident::active()->orderBy('id')->get(['id', 'status'])->map(fn ($i) => $i->id.$i->status)->join(','),
+            'active_signature' => Incident::active()->orderBy('id')->get(['id', 'status', 'need_clinic', 'clinic_requested_at', 'clinic_declined_at'])->map(fn ($i) => $i->id.$i->status.((int) $i->need_clinic).($i->clinic_requested_at?->timestamp ?? '0').($i->clinic_declined_at?->timestamp ?? '0'))->join(','),
             'active_alerts' => Incident::active()->count(),
             'total_incidents' => Incident::count(),
             'resolved_incidents' => Incident::resolved()->count(),

@@ -67,7 +67,18 @@
                             <div class="font-bold text-slate-800 text-sm">{{ $incident->device->device_code }}</div>
                             <span class="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full {{ $badgeColor }}">{{ $incident->status }}</span>
                         </div>
-                        <div class="text-xs font-bold mb-1">{{ $incident->emergency_type }}</div>
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span class="text-xs font-bold">{{ $incident->emergency_type }}</span>
+                            @if($incident->emergency_type === \App\Models\Incident::TYPE_MEDICAL)
+                                @if($incident->need_clinic)
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-red-100 text-red-800 border border-red-300">🏥 CLINIC: YES</span>
+                                @elseif($incident->clinic_requested_at)
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-800 border border-amber-300">🏥 CLINIC REQUESTED</span>
+                                @elseif($incident->clinic_declined_at)
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-slate-100 text-slate-700 border border-slate-300">🩺 CLINIC: NO</span>
+                                @endif
+                            @endif
+                        </div>
                         <div class="text-[10px] text-slate-500 font-medium">{{ $incident->device->building }} ({{ $incident->device->floor }}, {{ $incident->device->room }})</div>
                         <div class="text-[10px] text-slate-400 mt-1.5 text-right font-medium">{{ $incident->created_at->diffForHumans() }}</div>
                     </div>

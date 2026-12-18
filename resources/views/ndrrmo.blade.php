@@ -51,7 +51,18 @@
                                     <tr class="border-b border-brand-border/50 hover:bg-slate-50 hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 cursor-pointer" onclick="window.location.href='{{ route('ndrrmo.logs') }}'">
                                         <td class="px-5 py-3 text-brand-text">{{ $index + 1 }}</td>
                                         <td class="px-5 py-3">{{ $log->reported_at->format('M d, Y h:i A') }}</td>
-                                        <td class="px-5 py-3"><span class="{{ $tagClass }} text-white text-[10px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap">{{ $log->emergency_type }}</span></td>
+                                        <td class="px-5 py-3">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="{{ $tagClass }} text-white text-[10px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap">{{ $log->emergency_type }}</span>
+                                                @if($log->emergency_type === \App\Models\Incident::TYPE_MEDICAL)
+                                                    @if($log->need_clinic || $log->clinic_requested_at)
+                                                        <span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-red-100 text-red-800 border border-red-300 whitespace-nowrap">🏥 Clinic: YES</span>
+                                                    @elseif($log->clinic_declined_at)
+                                                        <span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-slate-100 text-slate-700 border border-slate-300 whitespace-nowrap">🩺 Clinic: NO</span>
+                                                    @endif
+                                                @endif
+                                            </div>
+                                        </td>
                                         <td class="px-5 py-3 text-brand-text">{{ $log->device?->building ?? 'Location not recorded' }}</td>
                                         <td class="px-5 py-3 text-brand-text">{{ $log->device?->device_code ?? 'Not recorded' }}</td>
                                         <td class="px-5 py-3 {{ $statusClass }} font-medium capitalize">{{ $log->status }}</td>
